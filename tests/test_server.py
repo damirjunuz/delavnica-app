@@ -194,6 +194,56 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(j['dispatch'], 'waiting')
         self.assertEqual(j['cutting'], 'waiting')
 
+    def test_doors_added_to_existing_facade_ship_independently(self):
+        c = self.login()
+        j = self.create(c, with_windows=True, cutting='done', assembly='active', notes='Obdrži napredek', anchors_status='na', small_material_status='na')
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'with_doors': True}, c)
+        self.assertEqual(status, 200)
+        self.assertEqual(j['assembly'], 'active')
+        self.assertEqual(j['notes'], 'Obdrži napredek')
+        self.assertTrue(all(j[k] == 'waiting' for k in ('door_cutting', 'door_punching', 'door_assembly', 'door_packing', 'doors_dispatch')))
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'],
+            'door_cutting': 'done', 'door_punching': 'na', 'door_assembly': 'done', 'door_packing': 'done', 'doors_dispatch': 'done'}, c)
+        self.assertEqual(status, 200)
+        self.assertEqual(j['windows_dispatch'], 'waiting')
+        self.assertEqual(j['dispatch'], 'waiting')
+        self.assertFalse(j['archived'])
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'dispatch': 'done', 'windows_dispatch': 'done'}, c)
+        self.assertEqual(status, 200)
+        self.assertTrue(j['archived'])
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'door_packing': 'active'}, c)
+        self.assertEqual(status, 200)
+        self.assertFalse(j['archived'])
+        self.assertEqual(j['doors_dispatch'], 'waiting')
+        self.assertEqual(j['dispatch'], 'done')
+        self.assertEqual(j['windows_dispatch'], 'done')
+
+    def test_doors_create_remove_and_validation(self):
+        c = self.login()
+        j = self.create(c, with_doors=True, door_punching='na')
+        self.assertEqual(j['door_punching'], 'na')
+        self.assertEqual(j['doors_dispatch'], 'waiting')
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'with_doors': False}, c)
+        self.assertEqual(status, 200)
+        self.assertTrue(all(j[k] == 'na' for k in ('door_cutting', 'door_punching', 'door_assembly', 'door_packing', 'doors_dispatch')))
+        for bad in ({'with_doors': 'yes'}, {'door_assembly': 'ordered'}):
+            self.assertEqual(self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], **bad}, c)[0], 400)
+        self.assertEqual(self.request('POST', '/api/jobs', {'code': 'BAD-DOOR', 'title': 'Test', 'job_type': 'windows', 'with_doors': True}, c)[0], 400)
+
+    def test_adding_doors_reopens_shipped_facade(self):
+        c = self.login()
+        j = self.create(c, dispatch='done', cutting='done', notes='Odpremljena fasada', anchors_status='na', small_material_status='na')
+        self.assertTrue(j['archived'])
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'with_doors': True}, c)
+        self.assertEqual(status, 200)
+        self.assertFalse(j['archived'])
+        self.assertEqual(j['dispatch'], 'done')
+        self.assertEqual(j['notes'], 'Odpremljena fasada')
+        self.assertEqual(j['doors_dispatch'], 'waiting')
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'doors_dispatch': 'done'}, c)
+        self.assertEqual(status, 200)
+        self.assertTrue(j['archived'])
+
     def test_invalid_mixed_window_input_is_rejected(self):
         c = self.login()
         for extra in ({'with_windows': 'true'}, {'with_windows': True, 'window_punching': 'ordered'},
@@ -481,7 +531,7 @@ class WorkshopTests(unittest.TestCase):
                     del payload[key]
                 del payload['job_type']
                 del payload['punching']
-                for key in ('with_windows', 'window_cutting', 'window_punching', 'window_assembly', 'window_packing', 'windows_dispatch'):
+                for key in ('with_windows', 'window_cutting', 'window_punching', 'window_assembly', 'window_packing', 'windows_dispatch', 'with_doors', 'door_cutting', 'door_punching', 'door_assembly', 'door_packing', 'doors_dispatch'):
                     del payload[key]
                 db.execute('UPDATE jobs SET payload=? WHERE id=?', (json.dumps(payload), j['id']))
         self.process.terminate()
@@ -506,6 +556,8 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(jobs[complete['id']]['punching'], 'na')
         self.assertFalse(jobs[active['id']]['with_windows'])
         self.assertEqual(jobs[complete['id']]['windows_dispatch'], 'na')
+        self.assertFalse(jobs[active['id']]['with_doors'])
+        self.assertEqual(jobs[complete['id']]['doors_dispatch'], 'na')
 
     def test_invalid_data_leaves_record_unchanged(self):
         c = self.login()
