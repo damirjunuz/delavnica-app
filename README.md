@@ -184,7 +184,7 @@ Obstoječi nalogi dobijo vrsto **Fasada** in štancanje **Ni potrebno**; njihova
 
 ## Okna znotraj naloga za fasado
 
-Pri nalogu vrste **Fasada** v urejanju označi **Okna v fasadi** pod »Okna v istem projektu«. S tem dobi isti projekt dodaten sklop **Okna v fasadi**: **razrez, štancanje, sestavljanje, pakiranje in ločena odprema oken**. Posamezne faze oken lahko s kljukicami izključiš. Fasada ohrani svoje faze in odpremo; izdelava oken njenih stanj ne spreminja.
+Pri nalogu vrste **Fasada** v urejanju označi **Okna v fasadi** pod »Dodatni izdelki pri fasadi«. S tem dobi isti projekt dodaten sklop **Okna v fasadi**: **razrez, štancanje, sestavljanje, pakiranje in ločena odprema oken**. Posamezne faze oken lahko s kljukicami izključiš. Fasada ohrani svoje faze in odpremo; izdelava oken njenih stanj ne spreminja.
 
 Odprema fasade ne odpremi oken. Projekt ostane aktiven, dokler niso odpremljena tudi vključena okna in ostali potrebni deli. Že odpremljena okna se umaknejo pod »Zaključeno«. Pri samostojnih nalogih vrste **Okna** ostanejo štiri osnovne faze kot doslej; možnost »Okna v fasadi« je za naloge vrste Fasada. V pregledu mešani projekt kaže **Fasada + okna** in je viden tako pod filtrom Fasade kot Okna.
 
@@ -195,4 +195,8 @@ Obstoječim nalogom se okna ne dodajo samodejno. Lahko jih vključiš tudi v obs
 Odpri projekt vrste **Fasada** in na vrhu klikni **＋ Dodaj okna v fasado**. Gumb okna takoj shrani v isti projekt in odpre njihov razdelek; obrazca za urejanje ni treba odpirati ali posebej shranjevati. Dodajanje ne spreminja faz fasade. Če so okna že dodana, se pokaže **☑ Pokaži okna v fasadi**. Napaka pri shranjevanju se izpiše pod gumbom, ob sočasni spremembi pa se zahteva osvežitev.
 
 V urejanju je kljukica **Okna v fasadi** prestavljena na vrh izbire faz. Povzetek fasade in oznaka kartice kažeta **V izdelavi**, dokler izbrane faze izdelave niso zaključene; **Čaka odpremo** se pokaže šele po njih.
-Pri barvani pločevini je v odprtem projektu gumb **🎨 Označi: na barvanju**. En klik shrani status in ga obarva vijolično. Surova pločevina nima faze barvanja. Trenutna različica v `/health` je `2026.11.16.5`.
+Pri barvani pločevini je v odprtem projektu gumb **🎨 Označi: na barvanju**. En klik shrani status in ga obarva vijolično. Surova pločevina nima faze barvanja.
+
+## Vrata v fasadi
+
+V odprtem projektu vrste **Fasada** klikni **＋ Dodaj vrata v fasado**. Vrata dobijo ločene faze razrez, štancanje, sestavljanje in pakiranje ter **ločeno odpremo vrat**. Pri urejanju lahko posamezno fazo označiš kot nepotrebno. Vrata lahko dodaš tudi projektu, ki že vključuje okna; obstoječa stanja fasade in oken ostanejo shranjena. Projekt se arhivira šele, ko so odpremljeni vsi potrebni deli. Po odpremi se vrata umaknejo pod **Zaključeno**. Trenutna različica v `/health` je `2026.11.28.1`.
