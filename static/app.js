@@ -6,6 +6,7 @@ const doorPhases=['door_cutting','door_punching','door_assembly','door_packing']
 const labels = {with_windows:'Okna v fasadi',window_cutting:'Okna – razrez',window_punching:'Okna – štancanje',window_assembly:'Okna – sestavljanje',window_packing:'Okna – pakiranje',windows_dispatch:'Odprema oken v fasadi',documentation:'Dokumentacija',material:'Material',cutting:'Razrez',machining:'Obdelava / CNC',punching:'Štancanje',job_type:'Vrsta naloga',assembly:'Sestavljanje',packing:'Pakiranje',sheet:'Barvana pločevina',raw_sheet:'Surova pločevina',dispatch:'Odprema fasade',sheet_dispatch:'Odprema barvane pločevine',raw_sheet_dispatch:'Odprema surove pločevine',code:'Nalog',title:'Objekt',due:'Rok',owner:'Odgovorna oseba',notes:'Opombe',sheet_papers_date:'Oddani papirji – barvana pločevina',raw_sheet_papers_date:'Oddani papirji – surova pločevina',anchors_dispatch:'Odprema sider',small_material_dispatch:'Odprema drobnega materiala',caps_dispatch:'Odprema kap',subcaps_dispatch:'Odprema podkap',small_material:'Drobni material',caps:'Kape',subcaps:'Podkape',caps_status:'Priprava kap',subcaps_status:'Priprava podkap',anchors:'Sidra',anchors_status:'Priprava sider',small_material_status:'Priprava drobnega materiala',archived:'Arhiv',created:'Nalog ustvarjen'};
 const baseStatus = {waiting:'Čaka',active:'V izdelavi',done:'Končano',blocked:'Zastoj',ordered:'Naročeno',painting:'Na barvanju',manufacturing:'V izdelavi',awaiting_paint:'Čaka barvanje',na:'Ni potrebno'};
 Object.assign(labels,{with_doors:'Vrata v fasadi',door_cutting:'Vrata – razrez',door_punching:'Vrata – štancanje',door_assembly:'Vrata – sestavljanje',door_packing:'Vrata – pakiranje',doors_dispatch:'Odprema vrat v fasadi'});
+labels.extras='Dodatni kosi pri fasadi';
 const special = {documentation:{waiting:'Čaka',active:'V pregledu',done:'Sprejeta'},material:{waiting:'Za naročiti',done:'Pripravljeno'},sheet:{waiting:'Za naročiti',done:'Izdelano'},dispatch:{waiting:'Čaka',done:'Fasada odšla'},sheet_dispatch:{waiting:'Čaka odpremo',done:'Odpremljeno'},raw_sheet:{waiting:'Za naročiti',active:'V pripravi',done:'Izdelano'},raw_sheet_dispatch:{waiting:'Čaka odpremo',done:'Odpremljeno'}};
 special.anchors_status={waiting:'Čaka pripravo',done:'✓ Pripravljeno'};
 special.small_material_status={waiting:'Čaka pripravo',done:'✓ Pripravljeno'};
@@ -30,17 +31,19 @@ const day = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana'})
 const date = x => x ? new Intl.DateTimeFormat('sl-SI',{day:'numeric',month:'numeric',year:'numeric',timeZone:'Europe/Ljubljana'}).format(new Date(x.length===10 ? x+'T12:00:00' : x)) : 'Brez roka';
 const timestamp = x => new Intl.DateTimeFormat('sl-SI',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Ljubljana'}).format(new Date(x));
 const activeKeys = j => {const keys=j.dispatch==='done'?[]:['documentation','material','cutting','machining','punching','assembly','packing','dispatch'].filter(k=>!['done','na'].includes(j[k]));for(const [stage,shipping] of shipmentPairs)if(j[stage]!=='na'&&j[shipping]!=='done'){if(j[stage]!=='done')keys.push(stage);keys.push(shipping);}for(const [enabled,phases,shipping] of [['with_windows',windowPhases,'windows_dispatch'],['with_doors',doorPhases,'doors_dispatch']])if(j[enabled]&&j[shipping]!=='done'){keys.push(...phases.filter(k=>!['done','na'].includes(j[k])),shipping);}return keys;};
-const blocked = j => activeKeys(j).some(k=>j[k]==='blocked');
-const working = j => activeKeys(j).some(k=>['active','ordered','manufacturing','awaiting_paint','painting'].includes(j[k]));
+const openExtras = j => (j.extras||[]).filter(x=>x.status!=='na'&&x.dispatch!=='done');
+const closedExtras = j => (j.extras||[]).filter(x=>x.status==='na'||x.dispatch==='done');
+const blocked = j => activeKeys(j).some(k=>j[k]==='blocked')||openExtras(j).some(x=>x.status==='blocked'||x.dispatch==='blocked');
+const working = j => activeKeys(j).some(k=>['active','ordered','manufacturing','awaiting_paint','painting'].includes(j[k]))||openExtras(j).some(x=>x.status==='active');
 const facadeReady = j => ['documentation','material','cutting','machining','punching','assembly','packing'].every(k=>['done','na'].includes(j[k]));
 const mainProductionState = j => {const phases=['documentation','material','cutting','machining','punching','assembly','packing'].filter(k=>j[k]!=='na');return phases.some(k=>j[k]==='blocked')?'Zastoj':phases.some(k=>['active','ordered','manufacturing'].includes(j[k])||j[k]==='done')?'V izdelavi':'Čaka izdelavo';};
 const sheetPairs = [['sheet','sheet_dispatch','Barvana'],['raw_sheet','raw_sheet_dispatch','Surova']];
 const otherPairs=[['anchors_status','anchors_dispatch','Sidra'],['small_material_status','small_material_dispatch','Drobni material'],['caps_status','caps_dispatch','Kape'],['subcaps_status','subcaps_dispatch','Podkape']];
 const shipmentPairs=[...sheetPairs,...otherPairs];
-const allShipped = j => j.dispatch==='done'&&(!j.with_windows||j.windows_dispatch==='done')&&(!j.with_doors||j.doors_dispatch==='done')&&shipmentPairs.every(([stage,shipping])=>j[stage]==='na'||j[shipping]==='done');
-const ready = j => (j.with_windows&&j.windows_dispatch!=='done'&&windowReady(j))||(j.with_doors&&j.doors_dispatch!=='done'&&doorReady(j))||(j.dispatch!=='done'&&facadeReady(j))||shipmentPairs.some(([stage,shipping])=>j[stage]==='done'&&j[shipping]!=='done');
-const partial = j => !j.archived&&(j.dispatch==='done'||(j.with_windows&&j.windows_dispatch==='done')||(j.with_doors&&j.doors_dispatch==='done')||shipmentPairs.some(([,shipping])=>j[shipping]==='done'));
-const shipmentSummary = j => {const parts=[...(j.dispatch==='done'?[]:[productName(j)+' '+(facadeReady(j)?'čaka odpremo':mainProductionState(j).toLocaleLowerCase('sl'))]),...shipmentPairs.filter(([stage,shipping])=>j[stage]!=='na'&&j[shipping]!=='done').map(([stage,,label])=>label.toLocaleLowerCase('sl')+' '+(j[stage]==='done'?'čaka odpremo':textStatus(stage,j[stage]).toLocaleLowerCase('sl')))];if(j.with_windows&&j.windows_dispatch!=='done')parts.push('okna '+(windowReady(j)?'izdelana – čaka odpremo':windowPhases.some(k=>j[k]==='blocked')?'– zastoj':windowPhases.some(k=>j[k]==='active'||j[k]==='done')?'v izdelavi':'čakajo izdelavo'));if(j.with_doors&&j.doors_dispatch!=='done')parts.push('vrata '+(doorReady(j)?'izdelana – čakajo odpremo':doorPhases.some(k=>j[k]==='blocked')?'– zastoj':doorPhases.some(k=>j[k]==='active'||j[k]==='done')?'v izdelavi':'čakajo izdelavo'));return parts.length?'Odprto: '+parts.join(' · '):'Vse odpremljeno';};
+const allShipped = j => j.dispatch==='done'&&(!j.with_windows||j.windows_dispatch==='done')&&(!j.with_doors||j.doors_dispatch==='done')&&shipmentPairs.every(([stage,shipping])=>j[stage]==='na'||j[shipping]==='done')&&(j.extras||[]).every(x=>x.status==='na'||x.dispatch==='done');
+const ready = j => (j.with_windows&&j.windows_dispatch!=='done'&&windowReady(j))||(j.with_doors&&j.doors_dispatch!=='done'&&doorReady(j))||(j.dispatch!=='done'&&facadeReady(j))||shipmentPairs.some(([stage,shipping])=>j[stage]==='done'&&j[shipping]!=='done')||openExtras(j).some(x=>x.status==='done');
+const partial = j => !j.archived&&(j.dispatch==='done'||(j.with_windows&&j.windows_dispatch==='done')||(j.with_doors&&j.doors_dispatch==='done')||shipmentPairs.some(([,shipping])=>j[shipping]==='done')||(j.extras||[]).some(x=>x.dispatch==='done'));
+const shipmentSummary = j => {const parts=[...(j.dispatch==='done'?[]:[productName(j)+' '+(facadeReady(j)?'čaka odpremo':mainProductionState(j).toLocaleLowerCase('sl'))]),...shipmentPairs.filter(([stage,shipping])=>j[stage]!=='na'&&j[shipping]!=='done').map(([stage,,label])=>label.toLocaleLowerCase('sl')+' '+(j[stage]==='done'?'čaka odpremo':textStatus(stage,j[stage]).toLocaleLowerCase('sl')))];if(j.with_windows&&j.windows_dispatch!=='done')parts.push('okna '+(windowReady(j)?'izdelana – čaka odpremo':windowPhases.some(k=>j[k]==='blocked')?'– zastoj':windowPhases.some(k=>j[k]==='active'||j[k]==='done')?'v izdelavi':'čakajo izdelavo'));if(j.with_doors&&j.doors_dispatch!=='done')parts.push('vrata '+(doorReady(j)?'izdelana – čakajo odpremo':doorPhases.some(k=>j[k]==='blocked')?'– zastoj':doorPhases.some(k=>j[k]==='active'||j[k]==='done')?'v izdelavi':'čakajo izdelavo'));for(const x of openExtras(j))parts.push(x.name+' '+(x.status==='done'?'čaka odpremo':x.status==='active'?'v izdelavi':x.status==='blocked'||x.dispatch==='blocked'?'– zastoj':'čaka izdelavo'));return parts.length?'Odprto: '+parts.join(' · '):'Vse odpremljeno';};
 function syncDraftShipping(){for(const [stage,shipping] of shipmentPairs){if(draft[stage]==='na')draft[shipping]='na';else if(draft[shipping]==='na')draft[shipping]='waiting';}for(const [enabled,phases,shipping] of [['with_windows',windowPhases,'windows_dispatch'],['with_doors',doorPhases,'doors_dispatch']]){if(!draft[enabled]){for(const key of phases)draft[key]='na';draft[shipping]='na';}else if(draft[shipping]==='na')draft[shipping]='waiting';}}
 
 const statusButton = (j,k,detail=false) => `<button type="button" class="status ${esc(j[k])}" data-${detail?'draft':'status'}="${k}" data-id="${esc(j.id)}" aria-label="${esc(fieldLabel(j,k)+': '+textStatus(k,j[k],j)+'. Spremeni status naloga '+j.code)}">${esc(textStatus(k,j[k],j))}</button>`;
@@ -107,10 +110,12 @@ function render(){
 }
 function projectCard(j){
  const needed=fields.filter(k=>j[k]!=='na'),done=needed.filter(k=>j[k]==='done').length;
+ const extraNeeded=(j.extras||[]).filter(x=>x.status!=='na').length*2;
+ const extraDone=(j.extras||[]).filter(x=>x.status!=='na').reduce((n,x)=>n+(x.status==='done'?1:0)+(x.dispatch==='done'?1:0),0);
  const late=j.due&&j.due<day()&&!j.archived;
  const state=j.archived?'Odpremljeno':blocked(j)?'Zastoj':j.dispatch!=='done'&&mainProductionState(j)==='V izdelavi'?'V izdelavi':partial(j)?'Delno odpremljeno':ready(j)?'Čaka odpremo':working(j)?'V izdelavi':'Čaka';
  const tone=j.archived?'done':blocked(j)?'blocked':state==='V izdelavi'||partial(j)?'active':ready(j)?'done':'waiting';
- return `<button type="button" class="project-card" data-open-project="${esc(j.id)}" aria-label="Odpri projekt ${esc(j.code+' · '+j.title)}"><span class="card-top"><strong>${esc(j.code)}</strong><span class="card-state ${tone}">${state}</span></span><span class="card-job-type">${jobKindName(j)}</span><span class="card-title">${esc(j.title)}</span><span class="card-meta"><span class="${late?'card-late':''}">${late?'⚠ ':''}${esc(date(j.due))}</span><span>${esc(j.owner||'Brez odgovorne osebe')}</span></span><span class="card-progress"><span>Faze ${done} / ${needed.length}</span><span>${Math.round(done/Math.max(needed.length,1)*100)} %</span></span><span class="progress-track"><span class="progress-fill p${Math.round(done/Math.max(needed.length,1)*10)}"></span></span>${partial(j)?'<span class="card-shipment">'+esc(shipmentSummary(j))+'</span>':''}<span class="card-open">Odpri projekt <span aria-hidden="true">→</span></span></button>`;
+ return `<button type="button" class="project-card" data-open-project="${esc(j.id)}" aria-label="Odpri projekt ${esc(j.code+' · '+j.title)}"><span class="card-top"><strong>${esc(j.code)}</strong><span class="card-state ${tone}">${state}</span></span><span class="card-job-type">${jobKindName(j)}</span><span class="card-title">${esc(j.title)}</span><span class="card-meta"><span class="${late?'card-late':''}">${late?'⚠ ':''}${esc(date(j.due))}</span><span>${esc(j.owner||'Brez odgovorne osebe')}</span></span><span class="card-progress"><span>Faze ${done+extraDone} / ${needed.length+extraNeeded}</span><span>${Math.round((done+extraDone)/Math.max(needed.length+extraNeeded,1)*100)} %</span></span><span class="progress-track"><span class="progress-fill p${Math.round((done+extraDone)/Math.max(needed.length+extraNeeded,1)*10)}"></span></span>${partial(j)?'<span class="card-shipment">'+esc(shipmentSummary(j))+'</span>':''}<span class="card-open">Odpri projekt <span aria-hidden="true">→</span></span></button>`;
 }
 function openProject(id){
  if(!jobs.some(j=>j.id===id))return;
@@ -128,6 +133,17 @@ function doorSection(j,closed=false){
  const controls=phases.map(k=>`<div class="project-stage"><span>${esc(labels[k])}</span>${statusButton(j,k)}</div>`).join('');
  return `<section class="project-section" id="projectDoors"><h2>Vrata v fasadi${closed?' – odpremljena':''}</h2>${!closed&&doorReady(j)?'<p class="windows-ready">✓ Izdelano – čaka odpremo</p>':''}<div class="project-stage-grid">${controls}</div><div class="window-dispatch"><span>Odprema vrat</span>${statusButton(j,'doors_dispatch')}</div></section>`;
 }
+const extraStatusOptions=[['waiting','Čaka izdelavo'],['active','V izdelavi'],['done','Izdelano'],['blocked','Zastoj'],['na','Ni potrebno']];
+const extraDispatchOptions=[['waiting','Čaka odpremo'],['done','Odpremljeno'],['blocked','Zastoj'],['na','Ni potrebno']];
+function extraSection(j,closed=false){
+ if(j.job_type==='windows')return '';
+ const items=closed?closedExtras(j):openExtras(j);
+ const select=(x,key,values)=>`<label>${key==='status'?'Izdelava':'Odprema'}<select data-extra-field="${key}" data-extra-id="${esc(x.id)}" data-job="${esc(j.id)}">${values.map(([value,label])=>`<option value="${value}" ${x[key]===value?'selected':''}>${label}</option>`).join('')}</select></label>`;
+ const rows=items.map(x=>`<div class="extra-item"><form data-extra-rename="${esc(x.id)}" data-job="${esc(j.id)}"><label>Dodaten kos<input name="name" maxlength="160" required value="${esc(x.name)}"></label><button type="submit" class="secondary">Shrani opis</button></form><div class="extra-states">${select(x,'status',extraStatusOptions)}${select(x,'dispatch',extraDispatchOptions)}</div></div>`).join('');
+ if(closed&&!rows)return '';
+ const form=closed?'':`<form class="extra-add" data-extra-add="${esc(j.id)}"><label>Kaj se je dodalo?<input name="name" maxlength="160" required placeholder="npr. dodatna obroba, profil, plošča …"></label><button class="primary" type="submit">＋ Dodaj kos</button></form>`;
+ return `<section class="project-section" id="projectExtras"><h2>Dodatno pri fasadi${closed?' – zaključeno':''}</h2>${rows}${form}</section>`;
+}
 function renderProject(){
  const j=jobs.find(j=>j.id===projectId);if(!j)return;
  if(projectVersion===j.version)return;
@@ -140,11 +156,11 @@ function renderProject(){
  const sheetGroup=([key,shipping,label],full=false)=>`<div class="project-sheet"><h3>${esc(label)} pločevina</h3>${papersButton(j,key)}<div class="project-stage-grid">${stage(key)}${stage(shipping)}</div>${!full&&key==='sheet'&&!['painting','done','na'].includes(j.sheet)?`<button type="button" class="sheet-paint-action" data-sheet-paint="${esc(j.id)}">🎨 Označi: na barvanju</button>`:''}</div>`;
  const isSheet=pair=>sheetPairs.some(([key])=>key===pair[0]);
  const pendingMaterial=work.pending.filter(pair=>!isSheet(pair));
- const activeSections=(j.with_windows&&j.windows_dispatch!=='done'?windowSection(j):'')+(j.with_doors&&j.doors_dispatch!=='done'?doorSection(j):'')+section('Izdelava '+(j.job_type==='windows'?'oken':'fasade'),work.production.length?'<div class="project-stage-grid">'+work.production.map(stage).join('')+'</div>':'')+section('Skladišče',pendingMaterial.filter(([key])=>['anchors_status','small_material_status'].includes(key)).map(pair=>materialGroup(pair)).join(''))+section('Kape in podkape',pendingMaterial.filter(([key])=>['caps_status','subcaps_status'].includes(key)).map(pair=>materialGroup(pair)).join(''))+section('Pločevina',work.pending.filter(isSheet).map(pair=>sheetGroup(pair)).join(''))+(j.dispatch==='done'?'':section(fieldLabel(j,'dispatch'),statusButton(j,'dispatch')));
+ const activeSections=(j.with_windows&&j.windows_dispatch!=='done'?windowSection(j):'')+(j.with_doors&&j.doors_dispatch!=='done'?doorSection(j):'')+section('Izdelava '+(j.job_type==='windows'?'oken':'fasade'),work.production.length?'<div class="project-stage-grid">'+work.production.map(stage).join('')+'</div>':'')+section('Skladišče',pendingMaterial.filter(([key])=>['anchors_status','small_material_status'].includes(key)).map(pair=>materialGroup(pair)).join(''))+section('Kape in podkape',pendingMaterial.filter(([key])=>['caps_status','subcaps_status'].includes(key)).map(pair=>materialGroup(pair)).join(''))+section('Pločevina',work.pending.filter(isSheet).map(pair=>sheetGroup(pair)).join(''))+(j.dispatch==='done'?'':section(fieldLabel(j,'dispatch'),statusButton(j,'dispatch')))+extraSection(j);
  const completedWindowPhases=j.with_windows&&j.windows_dispatch!=='done'?windowPhases.filter(k=>['done','na'].includes(j[k])):[];
  const completedDoorPhases=j.with_doors&&j.doors_dispatch!=='done'?doorPhases.filter(k=>['done','na'].includes(j[k])):[];
- const completedCount=(j.with_windows&&j.windows_dispatch==='done'?1:0)+completedWindowPhases.length+(j.with_doors&&j.doors_dispatch==='done'?1:0)+completedDoorPhases.length+work.closed.length+work.doneStages.length+work.preparedStages.length+(j.dispatch==='done'?1:0);
- const completedContent=(j.with_windows&&j.windows_dispatch==='done'?windowSection(j,true):'')+section('Okna v fasadi – končane faze',completedWindowPhases.length?'<div class="project-stage-grid">'+completedWindowPhases.map(stage).join('')+'</div>':'')+(j.with_doors&&j.doors_dispatch==='done'?doorSection(j,true):'')+section('Vrata v fasadi – končane faze',completedDoorPhases.length?'<div class="project-stage-grid">'+completedDoorPhases.map(stage).join('')+'</div>':'')+(j.dispatch==='done'?section(productName(j)+' – odpremljeno',statusButton(j,'dispatch')):'')+section(j.dispatch==='done'?'Faze odpremljenega izdelka':'Zaključene faze / ni potrebno',work.doneStages.length?'<div class="project-stage-grid">'+work.doneStages.map(stage).join('')+'</div>':'')+section('Pripravljeno – še čaka odpremo',work.preparedStages.length?'<div class="project-stage-grid">'+work.preparedStages.map(stage).join('')+'</div>':'')+section('Zaključene skupine / ni potrebno',work.closed.map(pair=>isSheet(pair)?sheetGroup(pair,true):materialGroup(pair,true)).join(''));
+ const completedCount=(j.with_windows&&j.windows_dispatch==='done'?1:0)+completedWindowPhases.length+(j.with_doors&&j.doors_dispatch==='done'?1:0)+completedDoorPhases.length+closedExtras(j).length+work.closed.length+work.doneStages.length+work.preparedStages.length+(j.dispatch==='done'?1:0);
+ const completedContent=(j.with_windows&&j.windows_dispatch==='done'?windowSection(j,true):'')+section('Okna v fasadi – končane faze',completedWindowPhases.length?'<div class="project-stage-grid">'+completedWindowPhases.map(stage).join('')+'</div>':'')+(j.with_doors&&j.doors_dispatch==='done'?doorSection(j,true):'')+section('Vrata v fasadi – končane faze',completedDoorPhases.length?'<div class="project-stage-grid">'+completedDoorPhases.map(stage).join('')+'</div>':'')+extraSection(j,true)+(j.dispatch==='done'?section(productName(j)+' – odpremljeno',statusButton(j,'dispatch')):'')+section(j.dispatch==='done'?'Faze odpremljenega izdelka':'Zaključene faze / ni potrebno',work.doneStages.length?'<div class="project-stage-grid">'+work.doneStages.map(stage).join('')+'</div>':'')+section('Pripravljeno – še čaka odpremo',work.preparedStages.length?'<div class="project-stage-grid">'+work.preparedStages.map(stage).join('')+'</div>':'')+section('Zaključene skupine / ni potrebno',work.closed.map(pair=>isSheet(pair)?sheetGroup(pair,true):materialGroup(pair,true)).join(''));
  $('#projectContent').innerHTML=`<div class="project-intro"><p class="eyebrow">${j.archived?'ARHIVIRAN PROJEKT':'ODPRTO DELO'} · ${jobKindName(j).toLocaleUpperCase('sl')}</p><h1 id="projectTitle">${esc(j.code)}</h1><p class="project-name">${esc(j.title)}</p><div class="project-info"><span>Rok: <strong>${esc(date(j.due))}</strong></span><span>Odgovorna oseba: <strong>${esc(j.owner||'Ni določena')}</strong></span></div><p class="project-partial">${esc(shipmentSummary(j))}</p><div class="project-actions"><button type="button" class="secondary project-edit" data-edit="${esc(j.id)}">✎ Opombe, material in urejanje</button>${j.job_type!=='windows'&&!j.with_windows?`<button type="button" class="primary project-add-windows" data-add-windows="${esc(j.id)}">＋ Dodaj okna v fasado</button>`:''}${j.with_windows?`<button type="button" class="secondary project-add-windows" data-show-windows="${esc(j.id)}">☑ Pokaži okna v fasadi</button>`:''}${j.job_type!=='windows'&&!j.with_doors?`<button type="button" class="primary project-add-windows" data-add-doors="${esc(j.id)}">＋ Dodaj vrata v fasado</button>`:''}${j.with_doors?`<button type="button" class="secondary project-add-windows" data-show-doors="${esc(j.id)}">☑ Pokaži vrata v fasadi</button>`:''}</div><p id="projectActionError" class="error" role="alert"></p><p class="project-save-hint">Končano se umakne spodaj. Pripravljeno ostane odprto do odpreme.</p></div><div id="projectOpenWork">${activeSections||'<p class="all-done-message">✓ Vsi potrebni deli so odpremljeni.</p>'}</div>${completedCount?`<details id="completedWork" class="completed-work" ${completedExpanded?'open':''}><summary>Zaključeno / ni potrebno <span>${completedCount}</span></summary><p class="completed-help">Podatki ostajajo shranjeni. Tu lahko popraviš status ali ponovno odpreš delo.</p>${completedContent}</details>`:''}${section('Opombe',`<p class="project-text">${esc(j.notes||'Ni opomb.')}</p><button type="button" class="secondary project-edit" data-edit="${esc(j.id)}">Uredi podatke / zgodovina</button>`)}`;
 }
 async function addWindowsToProject(id,button){
@@ -176,6 +192,38 @@ function showProjectDoors(id){
  if(projectId!==id)openProject(id);
  const j=jobs.find(x=>x.id===id);if(j?.doors_dispatch==='done'&&$('#completedWork')){$('#completedWork').open=true;completedExpanded=true;}
  $('#projectDoors')?.scrollIntoView?.({block:'start',behavior:'smooth'});
+}
+async function patchExtras(j,extras){
+ try{
+  const updated=await api('/api/jobs/'+j.id,'PATCH',{version:j.version,extras});
+  completedExpanded=$('#completedWork')?.open||false;
+  jobs=jobs.map(x=>x.id===j.id?updated:x);projectVersion=null;render();renderProject();
+  return true;
+ }catch(e){toast(e.message,true);if(e.status===409)await load().catch(()=>{});return false;}
+}
+async function addExtra(form){
+ const j=jobs.find(x=>x.id===form.dataset.extraAdd),name=form.elements.name.value.trim();
+ if(!j||j.job_type==='windows'||!name)return;
+ const button=form.querySelector('button');button.disabled=true;
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>n.toString(16).padStart(2,'0')).join('');
+ if(await patchExtras(j,[...(j.extras||[]),{id,name,status:'waiting',dispatch:'waiting'}]))toast('Dodaten kos je dodan.');
+ else button.disabled=false;
+}
+async function renameExtra(form){
+ const j=jobs.find(x=>x.id===form.dataset.job),name=form.elements.name.value.trim();
+ if(!j||!name)return;
+ const extras=(j.extras||[]).map(x=>x.id===form.dataset.extraRename?{...x,name}:x);
+ if(await patchExtras(j,extras))toast('Opis je shranjen.');
+}
+async function changeExtra(select){
+ const j=jobs.find(x=>x.id===select.dataset.job),field=select.dataset.extraField,id=select.dataset.extraId;
+ const item=j?.extras?.find(x=>x.id===id);if(!item||!['status','dispatch'].includes(field))return;
+ const value=select.value;
+ if(field==='dispatch'&&value==='done'&&item.status!=='done'&&!confirm('Ta kos še ni označen kot izdelan. Vseeno potrdiš odpremo?')){select.value=item.dispatch;return;}
+ select.disabled=true;
+ const extras=j.extras.map(x=>x.id===id?{...x,[field]:value,...(field==='status'&&value==='na'?{dispatch:'na'}:field==='status'&&x.dispatch==='done'&&value!=='done'?{dispatch:'waiting'}:{})}:x);
+ if(await patchExtras(j,extras))toast('Status dodatnega kosa je shranjen.');
+ else select.disabled=false;
 }
 function openCompleted(id){openProject(id);const details=$('#completedWork');if(details){details.open=true;completedExpanded=true;details.scrollIntoView?.({block:'start',behavior:'smooth'});}}
 
@@ -299,6 +347,8 @@ $('#projectRefresh').addEventListener('click',()=>load().catch(e=>toast(e.messag
 $('#projectDialog').addEventListener('close',()=>{projectId=null;projectVersion=null;});
 $('#jobTypeFilter').addEventListener('change',e=>{typeFilter=e.target.value;render();});
 $('#jobForm').addEventListener('change',e=>{if(e.target.name==='job_type')changeJobType(e.target.value);if(e.target.dataset.phase)togglePhase(e.target.dataset.phase,e.target.checked);if('withWindows'in e.target.dataset)toggleWindows(e.target.checked);if('withDoors'in e.target.dataset)toggleDoors(e.target.checked);});
+document.addEventListener('change',e=>{if(e.target.dataset.extraField)changeExtra(e.target);});
+document.addEventListener('submit',e=>{const add=e.target.closest('[data-extra-add]'),rename=e.target.closest('[data-extra-rename]');if(add||rename){e.preventDefault();if(add)addExtra(add);else renameExtra(rename);}});
 $('#search').addEventListener('input',e=>{search=e.target.value;render();});
 document.addEventListener('click',e=>{
  const filterButton=e.target.closest('[data-filter]');if(filterButton){filter=filterButton.dataset.filter;render();}
