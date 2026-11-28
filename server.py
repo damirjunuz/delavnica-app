@@ -13,7 +13,7 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-APP_VERSION = '2026.11.28.2'
+APP_VERSION = '2026.11.28.3'
 ROOT = Path(__file__).parent
 DATA = Path(os.environ.get('DATA_DIR', '/data'))
 PASSWORD = os.environ.get('APP_PASSWORD', '')
@@ -243,8 +243,8 @@ def validate(data, create=False):
             if not isinstance(value, str) or len(value) > limit:
                 raise Problem(400, 'Predolgo ali neveljavno besedilo.')
             data[key] = value.strip()
-    if 'job_type' in data and data['job_type'] not in ('facade', 'windows'):
-        raise Problem(400, 'Izberi Fasada ali Okna.')
+    if 'job_type' in data and data['job_type'] not in ('facade', 'windows', 'doors', 'sliding_wall'):
+        raise Problem(400, 'Izberi Fasada, Okna, Vrata ali Drsna stena.')
     for key in ('code', 'title'):
         if (create or key in data) and not data.get(key):
             raise Problem(400, 'Vpiši oznako naloga in objekt.')
@@ -380,16 +380,20 @@ class Handler(BaseHTTPRequestHandler):
                 clean = validate(data, create=True)
                 values = {k: 'waiting' for k in FIELDS}
                 values.update({'extras': [], 'with_doors': False, 'door_cutting': 'na', 'door_punching': 'na', 'door_assembly': 'na', 'door_packing': 'na', 'doors_dispatch': 'na', 'with_windows': False, 'window_cutting': 'na', 'window_punching': 'na', 'window_assembly': 'na', 'window_packing': 'na', 'windows_dispatch': 'na', 'job_type': 'facade', 'punching': 'na', 'code': '', 'title': '', 'due': '', 'owner': '', 'notes': '', 'caps': '', 'subcaps': '', 'caps_status': 'na', 'subcaps_status': 'na', 'anchors': '', 'small_material': '', 'sheet_papers_date': '', 'raw_sheet_papers_date': '', 'archived': False, 'sheet': 'na', 'sheet_dispatch': 'na', 'raw_sheet': 'na', 'raw_sheet_dispatch': 'na'})
-                if clean.get('job_type') == 'windows':
-                    values.update(job_type='windows', documentation='na', material='na', machining='na', punching='waiting', anchors_status='na', small_material_status='na')
+                if clean.get('job_type') in ('windows', 'doors', 'sliding_wall'):
+                    kind = clean['job_type']
+                    values.update(job_type=kind, documentation='na', material='na',
+                                  machining='na' if kind == 'windows' else 'waiting',
+                                  punching='waiting' if kind == 'windows' else 'na',
+                                  anchors_status='na', small_material_status='na')
                 if clean.get('with_windows'):
                     values.update(with_windows=True, windows_dispatch='waiting', **{field: 'waiting' for field in WINDOW_PHASES})
                 if clean.get('with_doors'):
                     values.update(with_doors=True, doors_dispatch='waiting', **{field: 'waiting' for field in DOOR_PHASES})
                 values.update(clean)
-                if values['job_type'] == 'windows' and (values['with_windows'] or values['with_doors']):
-                    raise Problem(400, 'Okna in vrata v fasadi dodaj nalogu vrste Fasada.')
-                if values['job_type'] == 'windows' and values['extras']:
+                if values['job_type'] != 'facade' and (values['with_windows'] or values['with_doors']):
+                    raise Problem(400, 'Dodatna okna in vrata lahko dodaš le nalogu vrste Fasada.')
+                if values['job_type'] != 'facade' and values['extras']:
                     raise Problem(400, 'Dodatne kose fasade dodaj nalogu vrste Fasada.')
                 for text, status in (('caps', 'caps_status'), ('subcaps', 'subcaps_status')):
                     if values[text] and status not in data:
@@ -418,9 +422,9 @@ class Handler(BaseHTTPRequestHandler):
                     values = json.loads(row['payload'])
                     if 'extras' in patch and not {x['id'] for x in values['extras']}.issubset({x['id'] for x in patch['extras']}):
                         raise Problem(400, 'Dodatnega kosa ne izbriši; označi ga kot Ni potrebno.')
-                    if patch.get('job_type', values['job_type']) == 'windows' and (patch.get('with_windows', values['with_windows']) or patch.get('with_doors', values['with_doors'])):
-                        raise Problem(400, 'Okna in vrata v fasadi dodaj nalogu vrste Fasada.')
-                    if patch.get('job_type', values['job_type']) == 'windows' and patch.get('extras', values['extras']):
+                    if patch.get('job_type', values['job_type']) != 'facade' and (patch.get('with_windows', values['with_windows']) or patch.get('with_doors', values['with_doors'])):
+                        raise Problem(400, 'Dodatna okna in vrata lahko dodaš le nalogu vrste Fasada.')
+                    if patch.get('job_type', values['job_type']) != 'facade' and patch.get('extras', values['extras']):
                         raise Problem(400, 'Dodatne kose fasade dodaj nalogu vrste Fasada.')
                     for text, status in (('anchors', 'anchors_status'), ('small_material', 'small_material_status'), ('caps', 'caps_status'), ('subcaps', 'subcaps_status')):
                         if text in patch and patch[text] != values[text] and (values[status] == 'done' or (text in ('caps', 'subcaps') and values[status] == 'na' and patch[text])) and status not in patch:
