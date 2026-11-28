@@ -24,9 +24,11 @@ seeds = [
     sample(3, 'OK 15', 'Okna · 1. nadstropje', 1, job_type='windows', documentation='na', material='na', cutting='done', machining='na', punching='active', assembly='waiting', packing='waiting', anchors_status='na', anchors_dispatch='na', small_material_status='na', small_material_dispatch='na', caps_status='na', caps_dispatch='na', subcaps_status='na', subcaps_dispatch='na'),
     sample(4, 'SDe 16', 'Vhodna stena · objekt B', 6, material='ordered', documentation='active', sheet='manufacturing', sheet_papers_date=today.isoformat()),
     sample(5, 'SDe 17', 'Steklena stena · delavnica', 3, cutting='done', machining='done', assembly='active'),
+    sample(6, 'VR 21', 'Vhodna vrata · objekt C', 4, job_type='doors', documentation='na', material='na', cutting='done', machining='active', assembly='waiting', packing='waiting', anchors_status='na', anchors_dispatch='na', small_material_status='na', small_material_dispatch='na', caps_status='na', caps_dispatch='na', subcaps_status='na', subcaps_dispatch='na'),
+    sample(7, 'DS 22', 'Drsna stena · terasa', 5, job_type='sliding_wall', documentation='na', material='na', cutting='active', machining='waiting', assembly='waiting', packing='waiting', anchors_status='na', anchors_dispatch='na', small_material_status='na', small_material_dispatch='na', caps_status='na', caps_dispatch='na', subcaps_status='na', subcaps_dispatch='na'),
 ]
 adapter = r'''
-const demoKey='delavnica-predogled-v21';
+const demoKey='delavnica-predogled-v22';
 const demoSeeds=__SEEDS__;
 let demoState;
 try{demoState=JSON.parse(localStorage.getItem(demoKey));}catch{}
