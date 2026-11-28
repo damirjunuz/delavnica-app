@@ -13,20 +13,20 @@ def sample(i, code, title, offset, **statuses):
                 code=code, title=title, owner='Damir' if i % 2 else 'Sodelavec',
                 due=(today + dt.timedelta(days=offset)).isoformat(),
                 archived=False,
-                **{**dict(with_doors=False, door_cutting='na', door_punching='na', door_assembly='na', door_packing='na', doors_dispatch='na', with_windows=False, window_cutting='na', window_punching='na', window_assembly='na', window_packing='na', windows_dispatch='na', job_type='facade', punching='na', anchors_dispatch='waiting', small_material_dispatch='waiting', caps_dispatch='waiting', subcaps_dispatch='waiting', caps='Kape – 20 kos', subcaps='Podkape – 20 kos', caps_status='manufacturing', subcaps_status='manufacturing', sheet_papers_date='', raw_sheet_papers_date='', anchors='Sidra SDe 12 – 12 kos', anchors_status='done', small_material_status='done', small_material='Vijaki M8 – 24 kos\nSidra – 12 kos', notes='Izmišljen primer za predogled.', documentation='done', material='done', cutting='waiting',
+                **{**dict(extras=[], with_doors=False, door_cutting='na', door_punching='na', door_assembly='na', door_packing='na', doors_dispatch='na', with_windows=False, window_cutting='na', window_punching='na', window_assembly='na', window_packing='na', windows_dispatch='na', job_type='facade', punching='na', anchors_dispatch='waiting', small_material_dispatch='waiting', caps_dispatch='waiting', subcaps_dispatch='waiting', caps='Kape – 20 kos', subcaps='Podkape – 20 kos', caps_status='manufacturing', subcaps_status='manufacturing', sheet_papers_date='', raw_sheet_papers_date='', anchors='Sidra SDe 12 – 12 kos', anchors_status='done', small_material_status='done', small_material='Vijaki M8 – 24 kos\nSidra – 12 kos', notes='Izmišljen primer za predogled.', documentation='done', material='done', cutting='waiting',
                           machining='waiting', assembly='waiting', packing='waiting',
                           sheet_dispatch='waiting' if statuses.get('sheet','na')!='na' else 'na', raw_sheet='na', raw_sheet_dispatch='waiting' if statuses.get('raw_sheet','na')!='na' else 'na', sheet='na', dispatch='waiting'), **statuses})
 
 
 seeds = [
-    sample(1, 'SDe 11', 'Fasada · severni del', 2, cutting='done', machining='active', sheet='awaiting_paint', dispatch='done', with_windows=True, window_cutting='done', window_punching='active', window_assembly='waiting', window_packing='waiting', windows_dispatch='waiting', with_doors=True, door_cutting='done', door_punching='na', door_assembly='active', door_packing='waiting', doors_dispatch='waiting', raw_sheet='done', raw_sheet_dispatch='done'),
+    sample(1, 'SDe 11', 'Fasada · severni del', 2, cutting='done', machining='active', sheet='awaiting_paint', dispatch='done', with_windows=True, window_cutting='done', window_punching='active', window_assembly='waiting', window_packing='waiting', windows_dispatch='waiting', with_doors=True, door_cutting='done', door_punching='na', door_assembly='active', door_packing='waiting', doors_dispatch='waiting', raw_sheet='done', raw_sheet_dispatch='done', extras=[dict(id='abcdef123456', name='Naknadna obroba pri vhodu', status='active', dispatch='waiting')]),
     sample(2, 'SDe 12', 'Aluminijasta vrata · pritličje', 4, material='blocked', raw_sheet='ordered', notes='Primer zastoja: manjkajo profili za vrata.'),
     sample(3, 'OK 15', 'Okna · 1. nadstropje', 1, job_type='windows', documentation='na', material='na', cutting='done', machining='na', punching='active', assembly='waiting', packing='waiting', anchors_status='na', anchors_dispatch='na', small_material_status='na', small_material_dispatch='na', caps_status='na', caps_dispatch='na', subcaps_status='na', subcaps_dispatch='na'),
     sample(4, 'SDe 16', 'Vhodna stena · objekt B', 6, material='ordered', documentation='active', sheet='manufacturing', sheet_papers_date=today.isoformat()),
     sample(5, 'SDe 17', 'Steklena stena · delavnica', 3, cutting='done', machining='done', assembly='active'),
 ]
 adapter = r'''
-const demoKey='delavnica-predogled-v20';
+const demoKey='delavnica-predogled-v21';
 const demoSeeds=__SEEDS__;
 let demoState;
 try{demoState=JSON.parse(localStorage.getItem(demoKey));}catch{}
@@ -42,7 +42,7 @@ async function api(path,method='GET',body){
  const log=(j,field,old,value)=>demoState.events.push({job_id:j.id,field,old_value:String(old),new_value:String(value),actor:demoState.actor,at:stamp});
  if(path==='/api/jobs'&&method==='POST'){
   const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
-  const j={id,version:1,created:stamp,updated:stamp,...Object.fromEntries(fields.map(k=>[k,'waiting'])),sheet:'na',archived:false,...body};
+  const j={id,version:1,created:stamp,updated:stamp,...Object.fromEntries(fields.map(k=>[k,'waiting'])),sheet:'na',extras:[],archived:false,...body};
   for(const [stage,shipping] of shipmentPairs){if(j[stage]==='na')j[shipping]='na';else if(j[shipping]==='na')j[shipping]='waiting';}
   j.archived=allShipped(j);
   demoState.jobs.unshift(j);log(j,'created','',j.code);saveDemo();return structuredClone(j);
@@ -57,7 +57,7 @@ async function api(path,method='GET',body){
   const next={...j,...patch};
   for(const [stage,shipping] of shipmentPairs){if(next[stage]==='na'&&next[shipping]!=='na')patch[shipping]='na';else if(next[stage]!=='na'&&next[shipping]==='na')patch[shipping]='waiting';}
   if(patch.archived===false&&j.archived&&allShipped(j))patch.dispatch='waiting';
-  if(['dispatch','with_windows','windows_dispatch',...windowPhases,'with_doors','doors_dispatch',...doorPhases,...shipmentPairs.flatMap(([stage,shipping])=>[stage,shipping])].some(k=>k in patch)){const n={...j,...patch};patch.archived=allShipped(n);}
+  if(['dispatch','with_windows','windows_dispatch',...windowPhases,'with_doors','doors_dispatch',...doorPhases,'extras',...shipmentPairs.flatMap(([stage,shipping])=>[stage,shipping])].some(k=>k in patch)){const n={...j,...patch};patch.archived=allShipped(n);}
   for(const [k,v]of Object.entries(patch))if(j[k]!==v){log(j,k,j[k],v);j[k]=v;}
   j.version++;j.updated=stamp;saveDemo();return structuredClone(j);
  }
