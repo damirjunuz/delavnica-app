@@ -13,7 +13,7 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-APP_VERSION = '2026.11.28.1'
+APP_VERSION = '2026.11.28.2'
 ROOT = Path(__file__).parent
 DATA = Path(os.environ.get('DATA_DIR', '/data'))
 PASSWORD = os.environ.get('APP_PASSWORD', '')
@@ -126,6 +126,9 @@ def init():
                 if field not in values:
                     values[field] = default
                     changed = True
+            if 'extras' not in values:
+                values['extras'] = []
+                changed = True
             added_shipments = False
             for preparation, shipping in SHIPMENTS[2:]:
                 if shipping not in values:
@@ -143,7 +146,8 @@ def init():
 def fully_shipped(values):
     return values['dispatch'] == 'done' and (not values.get('with_windows') or values.get('windows_dispatch') == 'done') and (not values.get('with_doors') or values.get('doors_dispatch') == 'done') and all(
         values.get(stage, 'na') == 'na' or values.get(shipping, 'na') == 'done'
-        for stage, shipping in SHIPMENTS)
+        for stage, shipping in SHIPMENTS) and all(
+        extra['status'] == 'na' or extra['dispatch'] == 'done' for extra in values.get('extras', []))
 
 
 def shipment_patch(values, patch):
@@ -165,6 +169,17 @@ def shipment_patch(values, patch):
                 if result[field] != 'na':
                     patch[field] = 'na'
     result.update(patch)
+    if 'extras' in patch:
+        previous = {extra['id']: extra for extra in values.get('extras', [])}
+        for extra in patch['extras']:
+            old = previous.get(extra['id'])
+            if extra['status'] == 'na':
+                extra['dispatch'] = 'na'
+            elif extra['dispatch'] == 'na':
+                extra['dispatch'] = 'waiting'
+            elif old and old['dispatch'] == 'done' and extra['status'] != old['status'] and extra['status'] != 'done' and extra['dispatch'] == 'done':
+                extra['dispatch'] = 'waiting'
+        result.update(patch)
     for stage, shipping in SHIPMENTS:
         if result[stage] == 'na' and result.get(shipping) != 'na':
             patch[shipping] = 'na'
@@ -179,7 +194,7 @@ def shipment_patch(values, patch):
         result.update(patch)
     if patch.get('archived') is True and not fully_shipped({**values, **patch}):
         raise Problem(400, 'Nalog ostane aktiven, dokler niso odpremljeni glavni izdelek in vsi drugi potrebni deli.')
-    if ({'dispatch', 'with_windows', 'windows_dispatch', *WINDOW_PHASES, 'with_doors', 'doors_dispatch', *DOOR_PHASES} | {key for pair in SHIPMENTS for key in pair}) & patch.keys():
+    if ({'dispatch', 'with_windows', 'windows_dispatch', *WINDOW_PHASES, 'with_doors', 'doors_dispatch', *DOOR_PHASES, 'extras'} | {key for pair in SHIPMENTS for key in pair}) & patch.keys():
         patch['archived'] = fully_shipped(result)
     return patch
 
@@ -197,13 +212,29 @@ class Problem(Exception):
 def validate(data, create=False):
     if not isinstance(data, dict):
         raise Problem(400, 'Neveljavni podatki.')
-    allowed = set(FIELDS) | {'with_windows', 'with_doors', 'job_type', 'code', 'title', 'due', 'owner', 'notes', 'anchors', 'small_material', 'caps', 'subcaps', 'sheet_papers_date', 'raw_sheet_papers_date', 'archived'}
+    allowed = set(FIELDS) | {'with_windows', 'with_doors', 'job_type', 'code', 'title', 'due', 'owner', 'notes', 'anchors', 'small_material', 'caps', 'subcaps', 'sheet_papers_date', 'raw_sheet_papers_date', 'archived', 'extras'}
     if set(data) - allowed:
         raise Problem(400, 'Neznano polje.')
     for key, value in data.items():
         if key in FIELDS:
             if value not in FIELDS[key]:
                 raise Problem(400, 'Neveljaven status.')
+        elif key == 'extras':
+            if not isinstance(value, list) or len(value) > 40:
+                raise Problem(400, 'Preveč dodatnih kosov.')
+            seen = set()
+            for extra in value:
+                if not isinstance(extra, dict) or set(extra) != {'id', 'name', 'status', 'dispatch'}:
+                    raise Problem(400, 'Neveljaven dodaten kos.')
+                identifier, name = extra['id'], extra['name']
+                if not isinstance(identifier, str) or not re.fullmatch(r'[a-f0-9]{12}', identifier) or identifier in seen:
+                    raise Problem(400, 'Neveljavna oznaka dodatnega kosa.')
+                seen.add(identifier)
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 160:
+                    raise Problem(400, 'Vpiši opis dodatnega kosa (do 160 znakov).')
+                extra['name'] = name.strip()
+                if extra['status'] not in ('waiting', 'active', 'done', 'blocked', 'na') or extra['dispatch'] not in ('waiting', 'done', 'blocked', 'na'):
+                    raise Problem(400, 'Neveljaven status dodatnega kosa.')
         elif key in ('archived', 'with_windows', 'with_doors'):
             if type(value) is not bool:
                 raise Problem(400, 'Neveljavna oznaka.')
@@ -348,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/jobs' and self.command == 'POST':
                 clean = validate(data, create=True)
                 values = {k: 'waiting' for k in FIELDS}
-                values.update({'with_doors': False, 'door_cutting': 'na', 'door_punching': 'na', 'door_assembly': 'na', 'door_packing': 'na', 'doors_dispatch': 'na', 'with_windows': False, 'window_cutting': 'na', 'window_punching': 'na', 'window_assembly': 'na', 'window_packing': 'na', 'windows_dispatch': 'na', 'job_type': 'facade', 'punching': 'na', 'code': '', 'title': '', 'due': '', 'owner': '', 'notes': '', 'caps': '', 'subcaps': '', 'caps_status': 'na', 'subcaps_status': 'na', 'anchors': '', 'small_material': '', 'sheet_papers_date': '', 'raw_sheet_papers_date': '', 'archived': False, 'sheet': 'na', 'sheet_dispatch': 'na', 'raw_sheet': 'na', 'raw_sheet_dispatch': 'na'})
+                values.update({'extras': [], 'with_doors': False, 'door_cutting': 'na', 'door_punching': 'na', 'door_assembly': 'na', 'door_packing': 'na', 'doors_dispatch': 'na', 'with_windows': False, 'window_cutting': 'na', 'window_punching': 'na', 'window_assembly': 'na', 'window_packing': 'na', 'windows_dispatch': 'na', 'job_type': 'facade', 'punching': 'na', 'code': '', 'title': '', 'due': '', 'owner': '', 'notes': '', 'caps': '', 'subcaps': '', 'caps_status': 'na', 'subcaps_status': 'na', 'anchors': '', 'small_material': '', 'sheet_papers_date': '', 'raw_sheet_papers_date': '', 'archived': False, 'sheet': 'na', 'sheet_dispatch': 'na', 'raw_sheet': 'na', 'raw_sheet_dispatch': 'na'})
                 if clean.get('job_type') == 'windows':
                     values.update(job_type='windows', documentation='na', material='na', machining='na', punching='waiting', anchors_status='na', small_material_status='na')
                 if clean.get('with_windows'):
@@ -358,10 +389,12 @@ class Handler(BaseHTTPRequestHandler):
                 values.update(clean)
                 if values['job_type'] == 'windows' and (values['with_windows'] or values['with_doors']):
                     raise Problem(400, 'Okna in vrata v fasadi dodaj nalogu vrste Fasada.')
+                if values['job_type'] == 'windows' and values['extras']:
+                    raise Problem(400, 'Dodatne kose fasade dodaj nalogu vrste Fasada.')
                 for text, status in (('caps', 'caps_status'), ('subcaps', 'subcaps_status')):
                     if values[text] and status not in data:
                         values[status] = 'waiting'
-                values.update(shipment_patch(values, {k: values[k] for k in ({'dispatch'} | {key for pair in SHIPMENTS for key in pair})}))
+                values.update(shipment_patch(values, {k: values[k] for k in ({'dispatch', 'extras'} | {key for pair in SHIPMENTS for key in pair})}))
                 uid, stamp = secrets.token_hex(12), now()
                 with connect() as c:
                     c.execute('INSERT INTO jobs VALUES (?,?,?,?,?)', (uid, 1, json.dumps(values), stamp, stamp))
@@ -383,8 +416,12 @@ class Handler(BaseHTTPRequestHandler):
                     if row['version'] != version:
                         raise Problem(409, 'Nalog je medtem spremenil sodelavec. Osveži podatke in ponovi spremembo.')
                     values = json.loads(row['payload'])
+                    if 'extras' in patch and not {x['id'] for x in values['extras']}.issubset({x['id'] for x in patch['extras']}):
+                        raise Problem(400, 'Dodatnega kosa ne izbriši; označi ga kot Ni potrebno.')
                     if patch.get('job_type', values['job_type']) == 'windows' and (patch.get('with_windows', values['with_windows']) or patch.get('with_doors', values['with_doors'])):
                         raise Problem(400, 'Okna in vrata v fasadi dodaj nalogu vrste Fasada.')
+                    if patch.get('job_type', values['job_type']) == 'windows' and patch.get('extras', values['extras']):
+                        raise Problem(400, 'Dodatne kose fasade dodaj nalogu vrste Fasada.')
                     for text, status in (('anchors', 'anchors_status'), ('small_material', 'small_material_status'), ('caps', 'caps_status'), ('subcaps', 'subcaps_status')):
                         if text in patch and patch[text] != values[text] and (values[status] == 'done' or (text in ('caps', 'subcaps') and values[status] == 'na' and patch[text])) and status not in patch:
                             patch[status] = 'waiting'
