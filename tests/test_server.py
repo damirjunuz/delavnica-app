@@ -244,6 +244,49 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(j['archived'])
 
+    def test_multiple_late_additions_ship_separately_and_reopen(self):
+        c = self.login()
+        j = self.create(c, dispatch='done', notes='Fasada je odšla')
+        self.assertTrue(j['archived'])
+        first = {'id': 'a1b2c3d4e5f6', 'name': 'Dodatna obroba', 'status': 'active', 'dispatch': 'waiting'}
+        second = {'id': '123456abcdef', 'name': 'Rezerva profil', 'status': 'waiting', 'dispatch': 'waiting'}
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'extras': [first, second]}, c)
+        self.assertEqual(status, 200)
+        self.assertFalse(j['archived'])
+        self.assertEqual(j['dispatch'], 'done')
+        self.assertEqual(j['notes'], 'Fasada je odšla')
+        first.update(status='done', dispatch='done')
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'extras': [first, second]}, c)
+        self.assertEqual(status, 200)
+        self.assertFalse(j['archived'])
+        second.update(status='done', dispatch='done')
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'extras': [first, second]}, c)
+        self.assertEqual(status, 200)
+        self.assertTrue(j['archived'])
+        second.update(status='active')
+        status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'extras': [first, second]}, c)
+        self.assertEqual(status, 200)
+        self.assertEqual(j['extras'][1]['dispatch'], 'waiting')
+        self.assertEqual(j['extras'][0]['dispatch'], 'done')
+        self.assertFalse(j['archived'])
+        self.assertEqual(j['dispatch'], 'done')
+        self.assertEqual(self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'extras': [first]}, c)[0], 400)
+        events = self.request('GET', '/api/jobs/' + j['id'] + '/history', cookie=c)[1]['events']
+        self.assertTrue(any(e['field'] == 'extras' for e in events))
+
+    def test_late_addition_validation(self):
+        c = self.login()
+        j = self.create(c)
+        bad = [
+            [{'id': 'wrong', 'name': 'X', 'status': 'waiting', 'dispatch': 'waiting'}],
+            [{'id': 'abcdef123456', 'name': ' ', 'status': 'waiting', 'dispatch': 'waiting'}],
+            [{'id': 'abcdef123456', 'name': 'X', 'status': 'painting', 'dispatch': 'waiting'}],
+        ]
+        for extras in bad:
+            self.assertEqual(self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'extras': extras}, c)[0], 400)
+        self.assertEqual(self.request('POST', '/api/jobs', {'code': 'OKNA', 'title': 'Test', 'job_type': 'windows',
+            'extras': [{'id': 'abcdef123456', 'name': 'Obroba', 'status': 'waiting', 'dispatch': 'waiting'}]}, c)[0], 400)
+
     def test_invalid_mixed_window_input_is_rejected(self):
         c = self.login()
         for extra in ({'with_windows': 'true'}, {'with_windows': True, 'window_punching': 'ordered'},
@@ -533,6 +576,7 @@ class WorkshopTests(unittest.TestCase):
                 del payload['punching']
                 for key in ('with_windows', 'window_cutting', 'window_punching', 'window_assembly', 'window_packing', 'windows_dispatch', 'with_doors', 'door_cutting', 'door_punching', 'door_assembly', 'door_packing', 'doors_dispatch'):
                     del payload[key]
+                del payload['extras']
                 db.execute('UPDATE jobs SET payload=? WHERE id=?', (json.dumps(payload), j['id']))
         self.process.terminate()
         self.process.communicate(timeout=10)
@@ -558,6 +602,8 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(jobs[complete['id']]['windows_dispatch'], 'na')
         self.assertFalse(jobs[active['id']]['with_doors'])
         self.assertEqual(jobs[complete['id']]['doors_dispatch'], 'na')
+        self.assertEqual(jobs[active['id']]['extras'], [])
+        self.assertEqual(jobs[complete['id']]['extras'], [])
 
     def test_invalid_data_leaves_record_unchanged(self):
         c = self.login()
