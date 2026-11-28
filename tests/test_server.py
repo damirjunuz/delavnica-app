@@ -95,6 +95,29 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(j['archived'])
 
+    def test_standalone_doors_and_sliding_wall_templates(self):
+        c = self.login()
+        for kind in ('doors', 'sliding_wall'):
+            j = self.create(c, job_type=kind)
+            self.assertEqual(j['job_type'], kind)
+            for field in ('cutting', 'machining', 'assembly', 'packing'):
+                self.assertEqual(j[field], 'waiting')
+            for field in ('documentation', 'material', 'punching', 'window_cutting', 'door_cutting', 'windows_dispatch', 'doors_dispatch'):
+                self.assertEqual(j[field], 'na')
+            self.assertEqual(j['dispatch'], 'waiting')
+            status, j, _ = self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'],
+                'cutting': 'done', 'machining': 'done', 'assembly': 'done', 'packing': 'done', 'dispatch': 'done'}, c)
+            self.assertEqual(status, 200)
+            self.assertTrue(j['archived'])
+
+    def test_standalone_products_cannot_embed_facade_parts(self):
+        c = self.login()
+        for kind in ('doors', 'sliding_wall'):
+            for bad in ({'with_windows': True}, {'with_doors': True}, {'extras': [{'id': 'abcdef123456', 'name': 'Obroba', 'status': 'waiting', 'dispatch': 'waiting'}]}):
+                self.assertEqual(self.request('POST', '/api/jobs', {'code': 'BAD', 'title': 'Test', 'job_type': kind, **bad}, c)[0], 400)
+            j = self.create(c, job_type=kind)
+            self.assertEqual(self.request('PATCH', '/api/jobs/' + j['id'], {'version': j['version'], 'with_doors': True}, c)[0], 400)
+
     def test_windows_selected_phases_and_separate_extra_delivery(self):
         c = self.login()
         j = self.create(c, job_type='windows', punching='na', packing='na', small_material='Vijaki – 20 kos', small_material_status='waiting')
