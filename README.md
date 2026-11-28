@@ -199,4 +199,8 @@ Pri barvani pločevini je v odprtem projektu gumb **🎨 Označi: na barvanju**.
 
 ## Vrata v fasadi
 
-V odprtem projektu vrste **Fasada** klikni **＋ Dodaj vrata v fasado**. Vrata dobijo ločene faze razrez, štancanje, sestavljanje in pakiranje ter **ločeno odpremo vrat**. Pri urejanju lahko posamezno fazo označiš kot nepotrebno. Vrata lahko dodaš tudi projektu, ki že vključuje okna; obstoječa stanja fasade in oken ostanejo shranjena. Projekt se arhivira šele, ko so odpremljeni vsi potrebni deli. Po odpremi se vrata umaknejo pod **Zaključeno**. Trenutna različica v `/health` je `2026.11.28.1`.
+V odprtem projektu vrste **Fasada** klikni **＋ Dodaj vrata v fasado**. Vrata dobijo ločene faze razrez, štancanje, sestavljanje in pakiranje ter **ločeno odpremo vrat**. Pri urejanju lahko posamezno fazo označiš kot nepotrebno. Vrata lahko dodaš tudi projektu, ki že vključuje okna; obstoječa stanja fasade in oken ostanejo shranjena. Projekt se arhivira šele, ko so odpremljeni vsi potrebni deli. Po odpremi se vrata umaknejo pod **Zaključeno**.
+
+## Naknadno dodani kosi pri fasadi
+
+V odprtem projektu vrste **Fasada** je sklop **Dodatno pri fasadi**. Vpišeš opis kosa in ga dodaš tudi po odpremi fasade. Vsak kos ima svojo izdelavo (**Čaka izdelavo**, **V izdelavi**, **Izdelano**, **Zastoj**) in odpremo (**Čaka odpremo**, **Odpremljeno**, **Zastoj**). Dodatni kosi ne spreminjajo odpreme fasade, oken ali vrat. Odpremljeni kosi so pod **Zaključeno**; opis lahko naknadno popraviš, nepotreben kos označiš **Ni potrebno**. Arhiviranje počaka na odpremo vseh potrebnih kosov. Trenutna različica v `/health` je `2026.11.28.2`.
